@@ -1,0 +1,111 @@
+// LokaShare AI 秘書連携: OAuth 同意ページ (ビルド工程なし)。
+// Supabase の OAuth 2.1 サーバーがこのページへ ?authorization_id=... で飛ばしてくる。
+// 動的な文字列 (クライアント名など) は DCR で攻撃者が決められるので textContent だけで描画する。
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+// URL と anon key は公開値 (アプリにも埋め込み済み)。service key は絶対に置かない。
+const ENVS = {
+  prod: {
+    url: 'https://ijsabgtagtyxdkdzapcx.supabase.co',
+    anon: 'sb_publishable_UnI-4eUF3E_XZ4TEKA8GYg_tfgNu9RX',
+  },
+  staging: {
+    url: 'https://apkosqorzywyuyblwqub.supabase.co',
+    anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFwa29zcW9yenl3eXV5Ymx3cXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNzIyMTUsImV4cCI6MjExMTc0ODIxNX0.5wBLb74PO8tAR1ysUyxWreY_3G0PlcamsVWlBKxQGgU',
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+// ?env=staging はログインの往復 (Google) で URL から落ちても使えるよう sessionStorage に残す
+let envName = 'prod';
+try {
+  if (params.get('env') === 'staging') sessionStorage.setItem('lokashare_env', 'staging');
+  else if (params.get('env') === 'prod') sessionStorage.removeItem('lokashare_env');
+  if (sessionStorage.getItem('lokashare_env') === 'staging') envName = 'staging';
+} catch {
+  if (params.get('env') === 'staging') envName = 'staging';
+}
+const isStaging = envName === 'staging';
+const cfg = ENVS[envName];
+
+const supabase = createClient(cfg.url, cfg.anon, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: `lokashare-connect-${envName}` },
+});
+
+const authorizationId = params.get('authorization_id');
+
+function show(id) {
+  for (const s of ['loading', 'login', 'consent']) $(s).hidden = s !== id;
+}
+function fail(msg) {
+  show(null);
+  const e = $('error');
+  e.textContent = msg;
+  e.hidden = false;
+}
+
+// redirect_url は http(s) のみ許可 (javascript: などを踏まない)
+function go(url) {
+  let u;
+  try { u = new URL(url); } catch { return fail('戻り先の URL が不正です。'); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return fail('戻り先の URL が不正です。');
+  location.replace(u.href);
+}
+
+async function start() {
+  if (isStaging) $('staging-badge').hidden = false;
+  if (!authorizationId) return fail('接続リクエストの ID がありません。AI アプリからもう一度接続を始めてください。');
+
+  const { data: sess } = await supabase.auth.getSession();
+  if (!sess.session) return showLogin();
+
+  const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
+  if (error || !data) return fail('接続リクエストを確認できませんでした。有効期限が切れた可能性があります。AI アプリからもう一度接続を始めてください。');
+  // 以前に同意済みの場合は authorization_id が無く redirect_url だけが返る
+  if (!('authorization_id' in data)) return go(data.redirect_url);
+
+  $('client-name').textContent = data.client?.name || '(名前なしのアプリ)';
+  $('who').textContent = sess.session.user.email || '';
+  show('consent');
+}
+
+function showLogin() {
+  show('login');
+  if (isStaging) $('pw-form').hidden = false; // パスワード入力は検証環境だけ。本番は Google のみ
+}
+
+$('google').addEventListener('click', async () => {
+  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href } });
+  if (error) fail('Google ログインを開始できませんでした。');
+});
+
+$('pw-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (!isStaging) return;
+  const { error } = await supabase.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
+  if (error) return fail('ログインできませんでした。');
+  $('error').hidden = true;
+  show('loading');
+  start();
+});
+
+async function decide(kind) {
+  $('approve').disabled = $('deny').disabled = true;
+  const oauth = supabase.auth.oauth;
+  const { data, error } = kind === 'approve'
+    ? await oauth.approveAuthorization(authorizationId, { skipBrowserRedirect: true })
+    : await oauth.denyAuthorization(authorizationId, { skipBrowserRedirect: true });
+  if (error || !data?.redirect_url) {
+    $('approve').disabled = $('deny').disabled = false;
+    $('error').textContent = '処理に失敗しました。もう一度お試しください。';
+    $('error').hidden = false;
+    return;
+  }
+  go(data.redirect_url);
+}
+$('approve').addEventListener('click', () => decide('approve'));
+$('deny').addEventListener('click', () => decide('deny'));
+
+start().catch(() => fail('予期しないエラーが起きました。'));
