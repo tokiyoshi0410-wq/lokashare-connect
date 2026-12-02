@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<script src="./forward.js"></script>
+<title>LokaShare</title>
+<style>
+  body { margin: 0; background: #fafafa; color: #111;
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 16px 48px; text-align: center; }
+  .brand { font-weight: 700; color: #6366F1; letter-spacing: .02em; margin-bottom: 16px; }
+  .card { background: #fff; border: 1px solid #e5e5e5; border-radius: 16px; padding: 20px; }
+  .sub { color: #666; font-size: 13px; }
+  a.btn { display: inline-block; background: #6366F1; color: #fff; font-weight: 700; text-decoration: none; border-radius: 12px; padding: 12px 24px; margin: 8px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">LokaShare</div>
+  <div class="card">
+    <section id="forwarding" hidden>
+      <p>LokaShare アプリを開いています…</p>
+      <a id="open-app" class="btn" href="lokashare://">アプリを開く</a>
+      <p class="sub">開かない場合は、LokaShare アプリから直接ログインしてください。</p>
+    </section>
+    <section id="static" hidden>
+      <p>LokaShare の AI 連携用ページです。</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

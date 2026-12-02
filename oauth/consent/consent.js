@@ -42,6 +42,13 @@ function fail(msg) {
   e.textContent = msg;
   e.hidden = false;
 }
+// ログイン失敗: フォームを残したまま (同じ authorization_id で) 再試行できるようにする
+function loginFail(msg) {
+  show('login');
+  const e = $('error');
+  e.textContent = msg;
+  e.hidden = false;
+}
 
 // 同 origin の他ページの JS からセッションを読まれないよう、遷移の前に必ずローカルのセッションを消す
 // (scope:'local' はこのブラウザのセッションだけ。他の端末のセッションは切れない)
@@ -73,19 +80,21 @@ async function start() {
 
 function showLogin() {
   show('login');
-  if (isStaging) $('pw-form').hidden = false; // パスワード入力は検証環境だけ。本番は Google のみ
+  // 本番は Google のみ。検証環境は Google 未設定なのでパスワード入力だけ
+  $('google').hidden = isStaging;
+  $('pw-form').hidden = !isStaging;
 }
 
 $('google').addEventListener('click', async () => {
   const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href } });
-  if (error) fail('Google ログインを開始できませんでした。');
+  if (error) loginFail('Google ログインを開始できませんでした。もう一度お試しください。');
 });
 
 $('pw-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if (!isStaging) return;
   const { error } = await supabase.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
-  if (error) return fail('ログインできませんでした。');
+  if (error) return loginFail('ログインできませんでした。もう一度お試しください。');
   $('error').hidden = true;
   show('loading');
   start();
