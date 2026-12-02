@@ -21,15 +21,9 @@ if (window.top !== window.self) throw new Error('framed');
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
-// ?env=staging はログインの往復 (Google) で URL から落ちても使えるよう sessionStorage に残す
-let envName = 'prod';
-try {
-  if (params.get('env') === 'staging') sessionStorage.setItem('lokashare_env', 'staging');
-  else if (params.get('env') === 'prod') sessionStorage.removeItem('lokashare_env');
-  if (sessionStorage.getItem('lokashare_env') === 'staging') envName = 'staging';
-} catch {
-  if (params.get('env') === 'staging') envName = 'staging';
-}
+// 環境はページ側の <meta name="lokashare-env"> で決める (URL パラメータでは切り替えられない)。
+// 本番ページ (consent/) は meta なし = 本番、検証ページ (consent-staging/) だけ staging。
+const envName = document.querySelector('meta[name="lokashare-env"]')?.content === 'staging' ? 'staging' : 'prod';
 const isStaging = envName === 'staging';
 const cfg = ENVS[envName];
 
