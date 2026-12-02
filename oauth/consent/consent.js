@@ -1,7 +1,7 @@
 // LokaShare AI 秘書連携: OAuth 同意ページ (ビルド工程なし)。
 // Supabase の OAuth 2.1 サーバーがこのページへ ?authorization_id=... で飛ばしてくる。
 // 動的な文字列 (クライアント名など) は DCR で攻撃者が決められるので textContent だけで描画する。
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.105.1';
 
 // URL と anon key は公開値 (アプリにも埋め込み済み)。service key は絶対に置かない。
 const ENVS = {
@@ -14,6 +14,9 @@ const ENVS = {
     anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFwa29zcW9yenl3eXV5Ymx3cXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNzIyMTUsImV4cCI6MjExMTc0ODIxNX0.5wBLb74PO8tAR1ysUyxWreY_3G0PlcamsVWlBKxQGgU',
   },
 };
+
+// 他サイトの iframe に埋め込まれていたら何もしない (GitHub Pages は frame-ancestors を付けられない)
+if (window.top !== window.self) throw new Error('framed');
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -31,7 +34,7 @@ const isStaging = envName === 'staging';
 const cfg = ENVS[envName];
 
 const supabase = createClient(cfg.url, cfg.anon, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: `lokashare-connect-${envName}` },
+  auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: true, storage: window.sessionStorage, storageKey: `lokashare-connect-${envName}` },
 });
 
 const authorizationId = params.get('authorization_id');
@@ -46,11 +49,13 @@ function fail(msg) {
   e.hidden = false;
 }
 
-// redirect_url は http(s) のみ許可 (javascript: などを踏まない)
-function go(url) {
+// 同 origin の他ページの JS からセッションを読まれないよう、遷移の前に必ずローカルのセッションを消す
+// (scope:'local' はこのブラウザのセッションだけ。他の端末のセッションは切れない)
+async function go(url) {
   let u;
   try { u = new URL(url); } catch { return fail('戻り先の URL が不正です。'); }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return fail('戻り先の URL が不正です。');
+  try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
   location.replace(u.href);
 }
 
@@ -66,6 +71,7 @@ async function start() {
   // 以前に同意済みの場合は authorization_id が無く redirect_url だけが返る
   if (!('authorization_id' in data)) return go(data.redirect_url);
 
+  try { $('redirect-host').textContent = new URL(data.redirect_uri).host; } catch { $('redirect-host').textContent = '(不明)'; }
   $('client-name').textContent = data.client?.name || '(名前なしのアプリ)';
   $('who').textContent = sess.session.user.email || '';
   show('consent');
