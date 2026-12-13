@@ -33,6 +33,17 @@ const supabase = createClient(cfg.url, cfg.anon, {
 
 const authorizationId = params.get('authorization_id');
 
+// 許可してよい戻り先。DCR では誰でも「Claude」を名乗るクライアントを登録できるので、名前ではなく戻り先で判定する。
+// claude.ai / claude.com (Web・スマホ・Desktop のコネクタ) と、手元の PC (localhost) だけ。
+// localhost に返る認可コードは本人の PC にしか届かないので、攻撃者の得にならない。
+const TRUSTED_REDIRECT_HOSTS = ['claude.ai', 'claude.com'];
+function isTrustedRedirect(uri) {
+  let u;
+  try { u = new URL(uri); } catch { return false; }
+  if (u.protocol === 'https:' && TRUSTED_REDIRECT_HOSTS.includes(u.hostname)) return true;
+  return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+}
+
 function show(id) {
   for (const s of ['loading', 'login', 'consent']) $(s).hidden = s !== id;
 }
@@ -72,6 +83,9 @@ async function start() {
   // 以前に同意済みの場合は authorization_id が無く redirect_url だけが返る
   if (!('authorization_id' in data)) return go(data.redirect_url);
 
+  if (!isTrustedRedirect(data.redirect_uri)) {
+    return fail('この接続は許可できません。LokaShare の AI 連携は Claude (claude.ai) からだけ使えます。心当たりのない接続なら、このページを閉じてください。');
+  }
   try { $('redirect-host').textContent = new URL(data.redirect_uri).host; } catch { $('redirect-host').textContent = '(不明)'; }
   $('client-name').textContent = data.client?.name || '(名前なしのアプリ)';
   $('who').textContent = sess.session.user.email || '';
@@ -80,9 +94,10 @@ async function start() {
 
 function showLogin() {
   show('login');
-  // 本番は Google のみ。検証環境は Google 未設定なのでパスワード入力だけ
+  // 検証環境は Google / Apple 未設定なのでパスワード入力だけ。本番は Google・Apple・メール / パスワード
   $('google').hidden = isStaging;
-  $('pw-form').hidden = !isStaging;
+  $('apple').hidden = isStaging;
+  $('pw-form').hidden = false;
 }
 
 $('google').addEventListener('click', async () => {
@@ -90,11 +105,16 @@ $('google').addEventListener('click', async () => {
   if (error) loginFail('Google ログインを開始できませんでした。もう一度お試しください。');
 });
 
+// アプリの「Apple でサインイン」と同じアカウントになる (Services ID をアプリの App ID にまとめて登録してあるため)
+$('apple').addEventListener('click', async () => {
+  const { error } = await supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: location.href } });
+  if (error) loginFail('Apple ログインを開始できませんでした。もう一度お試しください。');
+});
+
 $('pw-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  if (!isStaging) return;
   const { error } = await supabase.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
-  if (error) return loginFail('ログインできませんでした。もう一度お試しください。');
+  if (error) return loginFail('ログインできませんでした。メールアドレスとパスワードを確かめて、もう一度お試しください。');
   $('error').hidden = true;
   show('loading');
   start();
