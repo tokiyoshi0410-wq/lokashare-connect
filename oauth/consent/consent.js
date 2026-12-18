@@ -34,13 +34,16 @@ const supabase = createClient(cfg.url, cfg.anon, {
 const authorizationId = params.get('authorization_id');
 
 // 許可してよい戻り先。DCR では誰でも「Claude」を名乗るクライアントを登録できるので、名前ではなく戻り先で判定する。
-// claude.ai / claude.com (Web・スマホ・Desktop のコネクタ) と、手元の PC (localhost) だけ。
+// claude.ai / claude.com (Web・スマホ・Desktop のコネクタ)、Muse のコネクタの戻り先 (完全一致)、手元の PC (localhost) だけ。
 // localhost に返る認可コードは本人の PC にしか届かないので、攻撃者の得にならない。
 const TRUSTED_REDIRECT_HOSTS = ['claude.ai', 'claude.com'];
+// Muse (agent.meta.ai) は本番で実際に登録された戻り先 1 本だけを許す (ホスト全体は許さない)
+const TRUSTED_REDIRECT_URIS = ['https://agent.meta.ai/api/hatch/oauth/callback'];
 function isTrustedRedirect(uri) {
   let u;
   try { u = new URL(uri); } catch { return false; }
   if (u.protocol === 'https:' && TRUSTED_REDIRECT_HOSTS.includes(u.hostname)) return true;
+  if (u.protocol === 'https:' && !u.search && !u.hash && TRUSTED_REDIRECT_URIS.includes(u.origin + u.pathname)) return true;
   return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
 }
 
@@ -84,7 +87,7 @@ async function start() {
   if (!('authorization_id' in data)) return go(data.redirect_url);
 
   if (!isTrustedRedirect(data.redirect_uri)) {
-    return fail('この接続は許可できません。LokaShare の AI 連携は Claude (claude.ai) からだけ使えます。心当たりのない接続なら、このページを閉じてください。');
+    return fail('この接続は許可できません。LokaShare の AI 連携は Claude (claude.ai) と Muse からだけ使えます。心当たりのない接続なら、このページを閉じてください。');
   }
   try { $('redirect-host').textContent = new URL(data.redirect_uri).host; } catch { $('redirect-host').textContent = '(不明)'; }
   $('client-name').textContent = data.client?.name || '(名前なしのアプリ)';
